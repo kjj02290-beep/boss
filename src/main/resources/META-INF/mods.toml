@@ -30,3 +30,10 @@ mandatory=true
 versionRange="[3.31,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.bossenhancement]]
+modId="lionfishapi"
+mandatory=true
+versionRange="[3.0,)"
+ordering="AFTER"
+side="BOTH"
