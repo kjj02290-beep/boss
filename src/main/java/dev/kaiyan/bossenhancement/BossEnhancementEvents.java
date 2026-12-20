@@ -62,7 +62,7 @@ public final class BossEnhancementEvents {
         Encounter state = ENCOUNTERS.computeIfAbsent(living.getUUID(), id -> new Encounter(netherite));
         ServerPlayer target = nearestPlayer(level, living, 40.0);
         if (target == null) {
-            if (state.pattern >= 0) endPattern(living, state);
+            abortPattern(living, state);
             state.cooldown = 40;
             return;
         }
@@ -122,14 +122,15 @@ public final class BossEnhancementEvents {
         s.tick = 0;
         s.lastPattern = pattern;
         s.frozenBefore = boss instanceof Mob mob && mob.isNoAi();
-        if (boss instanceof Mob mob && (pattern == 4 || pattern == 5)) mob.setNoAi(true);
+        if (boss instanceof Mob mob && isConcentrationPattern(boss, pattern)) mob.setNoAi(true);
     }
 
     private static void endPattern(LivingEntity boss, Encounter s) {
-        if (boss instanceof Mob mob && (s.pattern == 4 || s.pattern == 5)) mob.setNoAi(s.frozenBefore);
+        boolean wasFinalStand = boss instanceof Ender_Guardian_Entity && s.pattern == 5;
+        if (boss instanceof Mob mob && isConcentrationPattern(boss, s.pattern)) mob.setNoAi(s.frozenBefore);
         s.pattern = -1;
         s.tick = 0;
-        if (s.lastStand && boss instanceof Ender_Guardian_Entity) {
+        if (s.lastStand && boss instanceof Ender_Guardian_Entity && !wasFinalStand) {
             // Final sequence is launched immediately after the current normal pattern.
             s.pattern = 5;
             s.tick = 0;
@@ -137,7 +138,8 @@ public final class BossEnhancementEvents {
             if (boss instanceof Mob mob) mob.setNoAi(true);
             return;
         }
-        int base = 200 + RANDOM.nextInt(201);
+        if (wasFinalStand) s.lastStand = false;
+        int base = wasFinalStand ? 0 : 200 + RANDOM.nextInt(201);
         s.cooldown = s.enraged ? (int)(base * 0.8) : base;
     }
 
@@ -377,6 +379,25 @@ public final class BossEnhancementEvents {
         if (length < 1.0E-7) return point.distanceTo(start);
         double t = Math.max(0, Math.min(1, point.subtract(start).dot(line) / length));
         return point.distanceTo(start.add(line.scale(t)));
+    }
+
+    private static boolean isConcentrationPattern(LivingEntity boss, int pattern) {
+        if (boss instanceof Netherite_Monstrosity_Entity) return pattern == 4;
+        if (boss instanceof Ender_Guardian_Entity) return pattern == 1 || pattern == 2 || pattern == 5;
+        return false;
+    }
+
+    private static void abortPattern(LivingEntity boss, Encounter s) {
+        if (s.pattern >= 0 && boss instanceof Mob mob && isConcentrationPattern(boss, s.pattern)) {
+            mob.setNoAi(s.frozenBefore);
+        }
+        s.pattern = -1;
+        s.tick = 0;
+        s.lastPattern = -1;
+        s.lastStand = false;
+        sPillarPoints.remove(boss.getUUID());
+        sTargetPoint.remove(boss.getUUID());
+        BEAM_DIRECTIONS.keySet().removeIf(k -> k.startsWith(boss.getUUID().toString() + ":"));
     }
 
     private static void cleanup(LivingEntity boss, Encounter state) {
