@@ -4,6 +4,9 @@ import com.github.L_Ender.cataclysm.entity.AnimationMonster.BossMonsters.Ender_G
 import com.github.L_Ender.cataclysm.entity.InternalAnimationMonster.IABossMonsters.NewNetherite_Monstrosity.Netherite_Monstrosity_Entity;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -26,6 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class BossEnhancementEvents {
     public static final String ENABLE_TAG = "CataclysmEnhanced";
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Set<UUID> DETECTION_LOGGED = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Encounter> ENCOUNTERS = new ConcurrentHashMap<>();
     private static final Random RANDOM = new Random();
 
@@ -102,12 +107,30 @@ public final class BossEnhancementEvents {
         else tickGuardian(level, living, target, state);
     }
 
+    /**
+     * Forge does not preserve arbitrary unknown root-level summon NBT on Entity.
+     * Supported opt-in forms are ForgeData (Entity#getPersistentData) and the
+     * vanilla Tags list. Keep the legacy root read as a best-effort fallback
+     * for entities/mod versions that explicitly retain the custom key.
+     */
     private static boolean rootTagEnabled(LivingEntity entity) {
+        boolean enabled = false;
         try {
-            return entity.saveWithoutId(new net.minecraft.nbt.CompoundTag()).getBoolean(ENABLE_TAG);
-        } catch (Throwable ignored) {
+            CompoundTag persistent = entity.getPersistentData();
+            enabled = persistent.getBoolean(ENABLE_TAG);
+            if (!enabled) enabled = entity.getTags().contains(ENABLE_TAG);
+            if (!enabled) {
+                CompoundTag saved = entity.saveWithoutId(new CompoundTag());
+                enabled = saved.getBoolean(ENABLE_TAG);
+            }
+        } catch (Throwable error) {
+            LOGGER.warn("[BossEnhancement] Failed to inspect enhancement tag for {}", entity.getType(), error);
             return false;
         }
+        if (enabled && DETECTION_LOGGED.add(entity.getUUID())) {
+            LOGGER.info("[BossEnhancement] Enhanced boss tag detected: type={}, uuid={}", entity.getType(), entity.getUUID());
+        }
+        return enabled;
     }
 
     private static int choosePattern(int count, int previous) {
