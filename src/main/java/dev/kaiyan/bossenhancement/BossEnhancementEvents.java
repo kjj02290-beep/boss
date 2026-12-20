@@ -112,6 +112,7 @@ public final class BossEnhancementEvents {
 
     private static int choosePattern(int count, int previous) {
         if (count <= 1) return 0;
+        if (previous < 0) return RANDOM.nextInt(count);
         int chosen = RANDOM.nextInt(count - 1);
         if (chosen >= previous) chosen++;
         return chosen;
@@ -122,7 +123,11 @@ public final class BossEnhancementEvents {
         s.tick = 0;
         s.lastPattern = pattern;
         s.frozenBefore = boss instanceof Mob mob && mob.isNoAi();
-        if (boss instanceof Mob mob && isConcentrationPattern(boss, pattern)) mob.setNoAi(true);
+        if (boss instanceof Mob mob && isConcentrationPattern(boss, pattern)) {
+            mob.setNoAi(true);
+            int resistanceTicks = pattern == 5 ? 550 : 220;
+            boss.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, resistanceTicks, 2, false, false));
+        }
     }
 
     private static void endPattern(LivingEntity boss, Encounter s) {
@@ -146,8 +151,10 @@ public final class BossEnhancementEvents {
     private static void tickNetherite(ServerLevel level, LivingEntity boss, ServerPlayer target, Encounter s) {
         switch (s.pattern) {
             case 0 -> { // 16 crossed lava shots, shown as warning lines before each volley
-                if (s.tick <= 30) drawRadial(level, boss, 8, 15, ParticleTypes.FLAME);
-                if (s.tick == 30 || s.tick == 70) radialBurst(level, boss, 8, 15, 1.5, ParticleTypes.LAVA);
+                if (s.tick <= 30) drawRadial(level, boss, 8, 15, ParticleTypes.FLAME, 0);
+                if (s.tick >= 40 && s.tick <= 70) drawRadial(level, boss, 8, 15, ParticleTypes.FLAME, Math.PI / 8);
+                if (s.tick == 30) radialBurst(level, boss, 8, 15, 1.5, ParticleTypes.LAVA, 0);
+                if (s.tick == 70) radialBurst(level, boss, 8, 15, 1.5, ParticleTypes.LAVA, Math.PI / 8);
                 if (s.tick >= 100) endPattern(boss, s);
             }
             case 1 -> { // Six random pillars and one snapshot at the target's position
@@ -310,11 +317,11 @@ public final class BossEnhancementEvents {
     }
 
     private static ServerPlayer nearestPlayer(ServerLevel level, LivingEntity boss, double range) {
-        return level.players().stream().filter(p -> p.isAlive() && p.distanceTo(boss) <= range)
+        return level.players().stream().filter(p -> p.isAlive() && !p.isSpectator() && p.distanceTo(boss) <= range)
                 .min(Comparator.comparingDouble(p -> p.distanceToSqr(boss))).orElse(null);
     }
     private static List<ServerPlayer> players(ServerLevel level, LivingEntity boss, double range) {
-        return level.players().stream().filter(p -> p.isAlive() && p.distanceTo(boss) <= range).toList();
+        return level.players().stream().filter(p -> p.isAlive() && !p.isSpectator() && p.distanceTo(boss) <= range).toList();
     }
     private static void hurt(ServerPlayer player, LivingEntity boss, double multiplier, double knockback) {
         double base = boss.getAttributeValue(Attributes.ATTACK_DAMAGE);
@@ -337,16 +344,16 @@ public final class BossEnhancementEvents {
         }
         level.sendParticles(ParticleTypes.LAVA, point.x, point.y + 1, point.z, 30, 0.7, 1.2, 0.7, 0.04);
     }
-    private static void drawRadial(ServerLevel level, LivingEntity boss, int count, double length, ParticleOptions particle) {
+    private static void drawRadial(ServerLevel level, LivingEntity boss, int count, double length, ParticleOptions particle, double offset) {
         for (int i = 0; i < count; i++) {
-            double a = Math.PI * 2 * i / count;
+            double a = Math.PI * 2 * i / count + offset;
             Vec3 end = boss.position().add(Math.cos(a) * length, 0.2, Math.sin(a) * length);
             drawSegment(level, boss.position().add(0, 0.3, 0), end, particle, 12);
         }
     }
-    private static void radialBurst(ServerLevel level, LivingEntity boss, int count, double length, double damage, ParticleOptions particle) {
+    private static void radialBurst(ServerLevel level, LivingEntity boss, int count, double length, double damage, ParticleOptions particle, double offset) {
         for (int i = 0; i < count; i++) {
-            double a = Math.PI * 2 * i / count;
+            double a = Math.PI * 2 * i / count + offset;
             Vec3 dir = new Vec3(Math.cos(a), 0, Math.sin(a));
             Vec3 end = boss.position().add(dir.scale(length));
             drawSegment(level, boss.position().add(0, 0.5, 0), end, particle, 28);
