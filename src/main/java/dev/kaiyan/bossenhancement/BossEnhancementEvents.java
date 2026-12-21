@@ -2,8 +2,6 @@ package dev.kaiyan.bossenhancement;
 
 import com.github.L_Ender.cataclysm.entity.AnimationMonster.BossMonsters.Ender_Guardian_Entity;
 import com.github.L_Ender.cataclysm.entity.InternalAnimationMonster.IABossMonsters.NewNetherite_Monstrosity.Netherite_Monstrosity_Entity;
-import com.github.L_Ender.cataclysm.entity.projectile.Death_Laser_Beam_Entity;
-import com.github.L_Ender.cataclysm.init.ModEntities;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -269,47 +267,16 @@ public final class BossEnhancementEvents {
                 }
                 if (s.tick >= 85) endPattern(boss, s);
             }
-            case 4 -> { // Flame focus: Cataclysm's native Death Laser beam entity
-                // Keep the existing flare-shot pose as the charging animation.
-                if (s.tick == 1) {
-                    boss.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 220, 2, false, false));
-                    if (boss instanceof Netherite_Monstrosity_Entity monstrosity) monstrosity.setAttackState(10);
-                }
-                // Fire at the release point, from the upper body. The native entity owns
-                // the visible beam renderer; custom damage is applied at 0.5 second intervals.
-                if (s.tick == 50 && !level.isClientSide) {
-                    float yaw = (float)((boss.yHeadRot + 90.0F) * Math.PI / 180.0F);
-                    float pitch = (float)(-boss.getXRot() * Math.PI / 180.0F);
-                    Vec3 direction = new Vec3(-Math.sin(yaw) * Math.cos(pitch),
-                            Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).normalize();
-                    DEATH_LASER_DIRECTIONS.put(boss.getUUID(), direction);
-                    Death_Laser_Beam_Entity beam = new Death_Laser_Beam_Entity(
-                            ModEntities.DEATH_LASER_BEAM.get(), level, boss,
-                            boss.getX(), boss.getY() + 2.9, boss.getZ(),
-                            yaw, pitch, 100, 0.0F, 0.0F);
-                    beam.setFire(false);
-                    level.addFreshEntity(beam);
-                    ACTIVE_DEATH_LASERS.put(boss.getUUID(), beam);
-                    LOGGER.info("[BossEnhancement] Native death laser spawned for {}", boss.getUUID());
-                }
-                // The native entity renders for its full duration. Match damage to its
-                // 30-block ray and avoid the entity's per-tick damage by setting it to zero.
-                if (s.tick >= 70 && s.tick <= 170 && s.tick % 10 == 0) {
-                    Vec3 direction = DEATH_LASER_DIRECTIONS.get(boss.getUUID());
-                    if (direction != null) {
-                        Vec3 start = boss.position().add(0, 2.9, 0);
-                        Vec3 end = start.add(direction.scale(30.0));
-                        for (ServerPlayer p : players(level, boss, 32)) {
-                            if (distanceToSegment(p.position().add(0, 0.9, 0), start, end) <= 1.25) {
-                                hurt(p, boss, 0.5, 0);
-                            }
-                        }
+            case 4 -> { // Flame focus: pulse every second for ten seconds
+                if (s.tick == 1) boss.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200, 2, false, false));
+                if (s.tick % 20 == 0) {
+                    ring(level, boss.position(), 15, ParticleTypes.FLAME, 80);
+                    for (ServerPlayer p : players(level, boss, 15)) {
+                        p.removeEffect(MobEffects.FIRE_RESISTANCE);
+                        hurt(p, boss, 0.5, 0);
                     }
                 }
-                if (s.tick >= 190) {
-                    stopDeathLaser(boss);
-                    endPattern(boss, s);
-                }
+                if (s.tick >= 200) endPattern(boss, s);
             }
             case 5 -> { // Monstrosity rage: one-time permanent speed increase; pattern cycle resumes
                 if (s.tick >= 1) { s.pattern = -1; s.cooldown = 120; }
@@ -403,8 +370,6 @@ public final class BossEnhancementEvents {
 
     private static final Map<UUID, Vec3> sTargetPoint = new ConcurrentHashMap<>();
     private static final Map<UUID, List<Vec3>> sPillarPoints = new ConcurrentHashMap<>();
-    private static final Map<UUID, Death_Laser_Beam_Entity> ACTIVE_DEATH_LASERS = new ConcurrentHashMap<>();
-    private static final Map<UUID, Vec3> DEATH_LASER_DIRECTIONS = new ConcurrentHashMap<>();
     private static final Map<String, Vec3> BEAM_DIRECTIONS = new ConcurrentHashMap<>();
     private static Vec3 directionForBeam(UUID id, int index) {
         return BEAM_DIRECTIONS.computeIfAbsent(id + ":" + index, k -> {
@@ -492,14 +457,6 @@ public final class BossEnhancementEvents {
         return false;
     }
 
-    private static void stopDeathLaser(LivingEntity boss) {
-        Death_Laser_Beam_Entity beam = ACTIVE_DEATH_LASERS.remove(boss.getUUID());
-        if (beam != null && !beam.isRemoved()) {
-            beam.on = false;
-        }
-        DEATH_LASER_DIRECTIONS.remove(boss.getUUID());
-    }
-
     private static void abortPattern(LivingEntity boss, Encounter s) {
         if (s.pattern >= 0 && boss instanceof Mob mob && isConcentrationPattern(boss, s.pattern)) {
             mob.setNoAi(s.frozenBefore);
@@ -510,7 +467,6 @@ public final class BossEnhancementEvents {
         s.lastStand = false;
         sPillarPoints.remove(boss.getUUID());
         sTargetPoint.remove(boss.getUUID());
-        stopDeathLaser(boss);
         BEAM_DIRECTIONS.keySet().removeIf(k -> k.startsWith(boss.getUUID().toString() + ":"));
     }
 
@@ -518,7 +474,6 @@ public final class BossEnhancementEvents {
         ENCOUNTERS.remove(boss.getUUID());
         sTargetPoint.remove(boss.getUUID());
         sPillarPoints.remove(boss.getUUID());
-        stopDeathLaser(boss);
         BEAM_DIRECTIONS.keySet().removeIf(k -> k.startsWith(boss.getUUID().toString() + ":"));
         if (state != null && boss instanceof Mob mob) mob.setNoAi(state.frozenBefore);
     }
