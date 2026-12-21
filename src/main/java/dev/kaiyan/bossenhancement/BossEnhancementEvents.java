@@ -134,14 +134,14 @@ public final class BossEnhancementEvents {
             state.enraged = true;
             boss.getPersistentData().putBoolean("CataclysmRage", true);
             AttributeInstance speed = boss.getAttribute(Attributes.MOVEMENT_SPEED);
-            if (speed != null && !speed.hasModifier(RAGE_SPEED_ID)) {
+            if (speed != null && speed.getModifier(RAGE_SPEED_ID) == null) {
                 speed.addTransientModifier(new AttributeModifier(RAGE_SPEED_ID,
                         "Cataclysm enhanced rage speed", 0.20,
                         AttributeModifier.Operation.MULTIPLY_TOTAL));
             }
             // Some Cataclysm entity attribute sets expose attack speed; apply the bonus when present.
             AttributeInstance attackSpeed = boss.getAttributes().getInstance(Attributes.ATTACK_SPEED);
-            if (attackSpeed != null && !attackSpeed.hasModifier(RAGE_ATTACK_ID)) {
+            if (attackSpeed != null && attackSpeed.getModifier(RAGE_ATTACK_ID) == null) {
                 attackSpeed.addTransientModifier(new AttributeModifier(RAGE_ATTACK_ID,
                         "Cataclysm enhanced rage attack speed", 0.20,
                         AttributeModifier.Operation.MULTIPLY_TOTAL));
