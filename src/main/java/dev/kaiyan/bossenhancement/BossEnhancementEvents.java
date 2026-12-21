@@ -14,6 +14,8 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -32,13 +34,15 @@ public final class BossEnhancementEvents {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Set<UUID> DETECTION_LOGGED = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Encounter> ENCOUNTERS = new ConcurrentHashMap<>();
+    private static final UUID RAGE_SPEED_ID = UUID.fromString("e54a3e8b-2b4d-4c38-93e6-5b2d8e22b001");
+    private static final UUID RAGE_ATTACK_ID = UUID.fromString("e54a3e8b-2b4d-4c38-93e6-5b2d8e22b002");
     private static final Random RANDOM = new Random();
 
     private static final class Encounter {
         final boolean netherite;
         int pattern = -1;
         int tick;
-        int cooldown = 40;
+        int cooldown = 0;
         int lastPattern = -1;
         boolean lastStand;
         boolean enraged;
@@ -73,20 +77,12 @@ public final class BossEnhancementEvents {
         }
 
         double ratio = living.getHealth() / Math.max(1.0F, living.getMaxHealth());
-        if (netherite && ratio <= 0.40 && !state.enraged) {
-            state.enraged = true;
-            level.sendParticles(ParticleTypes.FLAME, living.getX(), living.getY() + 1, living.getZ(), 45, 1.2, 1.0, 1.2, 0.08);
-            living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 0, false, false));
-        }
+        if (netherite && ratio <= 0.50) applyRage(living, state);
 
-        if (!state.lastStand && ((netherite && ratio <= 0.40) || (guardian && ratio <= 0.10))) {
+        // Netherite Monstrosity's 50% threshold is a permanent buff, not an attack slot.
+        if (!state.lastStand && guardian && ratio <= 0.10) {
             state.lastStand = true;
-            if (state.pattern >= 0 && !guardian) endPattern(living, state);
-            if (guardian && state.pattern >= 0) {
-                // Finish the current pattern before entering the guardian's final sequence.
-            } else {
-                beginPattern(living, state, guardian ? 5 : 5);
-            }
+            if (state.pattern < 0) beginPattern(living, state, 5);
         }
 
         if (state.pattern < 0) {
@@ -146,6 +142,14 @@ public final class BossEnhancementEvents {
         s.tick = 0;
         s.lastPattern = pattern;
         s.frozenBefore = boss instanceof Mob mob && mob.isNoAi();
+        if (boss instanceof Netherite_Monstrosity_Entity netherite) {
+            if (pattern == 0 || pattern == 1) netherite.setAttackState(3);
+            else if (pattern == 2 || pattern == 4) netherite.setAttackState(10);
+            else if (pattern == 3) netherite.setAttackState(7);
+        }
+        if (boss instanceof Mob mob && (boss instanceof Netherite_Monstrosity_Entity || isConcentrationPattern(boss, pattern))) {
+            mob.setNoAi(true);
+        }
         if (boss instanceof Mob mob && isConcentrationPattern(boss, pattern)) {
             mob.setNoAi(true);
             int resistanceTicks = pattern == 5 ? 550 : 220;
@@ -155,7 +159,8 @@ public final class BossEnhancementEvents {
 
     private static void endPattern(LivingEntity boss, Encounter s) {
         boolean wasFinalStand = boss instanceof Ender_Guardian_Entity && s.pattern == 5;
-        if (boss instanceof Mob mob && isConcentrationPattern(boss, s.pattern)) mob.setNoAi(s.frozenBefore);
+        if (boss instanceof Netherite_Monstrosity_Entity netherite) netherite.setAttackState(0);
+        if (boss instanceof Mob mob && (boss instanceof Netherite_Monstrosity_Entity || isConcentrationPattern(boss, s.pattern))) mob.setNoAi(s.frozenBefore);
         s.pattern = -1;
         s.tick = 0;
         if (s.lastStand && boss instanceof Ender_Guardian_Entity && !wasFinalStand) {
@@ -168,7 +173,7 @@ public final class BossEnhancementEvents {
         }
         if (wasFinalStand) s.lastStand = false;
         int base = wasFinalStand ? 0 : 200 + RANDOM.nextInt(201);
-        s.cooldown = s.enraged ? (int)(base * 0.8) : base;
+        s.cooldown = s.enraged ? (int)(base * 0.5) : base;
     }
 
     private static void tickNetherite(ServerLevel level, LivingEntity boss, ServerPlayer target, Encounter s) {
