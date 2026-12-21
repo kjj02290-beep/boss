@@ -33,6 +33,7 @@ public final class BossEnhancementEvents {
     public static final String ENABLE_TAG = "CataclysmEnhanced";
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Set<UUID> DETECTION_LOGGED = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> ENTITY_LOGGED = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Encounter> ENCOUNTERS = new ConcurrentHashMap<>();
     private static final UUID RAGE_SPEED_ID = UUID.fromString("e54a3e8b-2b4d-4c38-93e6-5b2d8e22b001");
     private static final UUID RAGE_ATTACK_ID = UUID.fromString("e54a3e8b-2b4d-4c38-93e6-5b2d8e22b002");
@@ -57,9 +58,15 @@ public final class BossEnhancementEvents {
         boolean netherite = living instanceof Netherite_Monstrosity_Entity;
         boolean guardian = living instanceof Ender_Guardian_Entity;
         if (!netherite && !guardian) return;
+        if (ENTITY_LOGGED.add(living.getUUID())) {
+            LOGGER.info("[BossEnhancement] Boss entity detected: type={}, class={}, uuid={}", living.getType(), living.getClass().getName(), living.getUUID());
+        }
 
         // The agreed summon syntax places CataclysmEnhanced:1b at the entity root.
         if (!rootTagEnabled(living)) {
+            if (ENTITY_LOGGED.contains(living.getUUID()) && living.tickCount % 100 == 0) {
+                LOGGER.info("[BossEnhancement] Enhancement tag missing: type={}, tags={}", living.getType(), living.getTags());
+            }
             ENCOUNTERS.remove(living.getUUID());
             return;
         }
@@ -77,6 +84,9 @@ public final class BossEnhancementEvents {
         }
 
         double ratio = living.getHealth() / Math.max(1.0F, living.getMaxHealth());
+        if (living.tickCount % 100 == 0) {
+            LOGGER.info("[BossEnhancement] Tagged boss active: type={}, health={}/{}, ratio={}, target={}, pattern={}, cooldown={}", living.getType(), living.getHealth(), living.getMaxHealth(), ratio, target.getName().getString(), state.pattern, state.cooldown);
+        }
         if (netherite && ratio <= 0.50) applyRage(living, state);
 
         // Netherite Monstrosity's 50% threshold is a permanent buff, not an attack slot.
@@ -163,6 +173,7 @@ public final class BossEnhancementEvents {
 
     private static void beginPattern(LivingEntity boss, Encounter s, int pattern) {
         s.pattern = pattern;
+        LOGGER.info("[BossEnhancement] Starting enhanced pattern: boss={}, pattern={}", boss.getType(), pattern);
         s.tick = 0;
         s.lastPattern = pattern;
         s.frozenBefore = boss instanceof Mob mob && mob.isNoAi();
