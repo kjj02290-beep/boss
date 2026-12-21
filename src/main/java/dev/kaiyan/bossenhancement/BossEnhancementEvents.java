@@ -129,6 +129,30 @@ public final class BossEnhancementEvents {
         return enabled;
     }
 
+    private static void applyRage(LivingEntity boss, Encounter state) {
+        if (!state.enraged) {
+            state.enraged = true;
+            boss.getPersistentData().putBoolean("CataclysmRage", true);
+            AttributeInstance speed = boss.getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed != null && !speed.hasModifier(RAGE_SPEED_ID)) {
+                speed.addTransientModifier(new AttributeModifier(RAGE_SPEED_ID,
+                        "Cataclysm enhanced rage speed", 0.20,
+                        AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            // Some Cataclysm entity attribute sets expose attack speed; apply the bonus when present.
+            AttributeInstance attackSpeed = boss.getAttributes().getInstance(Attributes.ATTACK_SPEED);
+            if (attackSpeed != null && !attackSpeed.hasModifier(RAGE_ATTACK_ID)) {
+                attackSpeed.addTransientModifier(new AttributeModifier(RAGE_ATTACK_ID,
+                        "Cataclysm enhanced rage attack speed", 0.20,
+                        AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+        }
+        if (boss.level() instanceof ServerLevel level && boss.tickCount % 5 == 0) {
+            level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, boss.getX(), boss.getY() + 1.0,
+                    boss.getZ(), 5, 1.0, 0.8, 1.0, 0.015);
+        }
+    }
+
     private static int choosePattern(int count, int previous) {
         if (count <= 1) return 0;
         if (previous < 0) return RANDOM.nextInt(count);
